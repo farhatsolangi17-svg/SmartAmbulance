@@ -1,0 +1,15 @@
+{
+  "rules": {
+    "patientVitals": {
+      ".read": "auth != null",
+      ".write": "auth != null"
+    },
+
+    "driverLocations": {
+      "$driverId": {
+        ".read": "auth != null",
+        ".write": "auth != null && auth.uid === $driverId"
+      }
+    }
+  }
+}

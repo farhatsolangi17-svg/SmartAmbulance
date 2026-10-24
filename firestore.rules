@@ -1,0 +1,140 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================
+    // COMMON
+    // =========================================================
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    function userRole() {
+      return signedIn()
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+        : null;
+    }
+
+    function isPatient() {
+      return signedIn() && userRole() == 'Patient';
+    }
+
+    function isDriver() {
+      return signedIn() && userRole() == 'Driver';
+    }
+
+    function isHospital() {
+      return signedIn() && userRole() == 'Hospital';
+    }
+
+    // =========================================================
+    // USERS
+    // =========================================================
+
+    match /users/{userId} {
+
+      // User can read their own profile.
+      // Hospital/Driver/Patient may need to read basic user
+      // information for the application.
+      allow read: if signedIn();
+
+      // User can create their own profile.
+      allow create: if isOwner(userId);
+
+      // User can update their own profile.
+      allow update: if isOwner(userId);
+
+      // User cannot delete their profile from the app.
+      allow delete: if false;
+    }
+
+    // =========================================================
+    // EMERGENCIES
+    // =========================================================
+
+    match /emergencies/{emergencyId} {
+
+      // Patient, Driver and Hospital can view emergencies.
+      allow read: if signedIn();
+
+      // Patient creates emergency/SOS.
+      // The emergency must belong to the currently logged-in user.
+      allow create: if signedIn()
+        && request.resource.data.patientId == request.auth.uid;
+
+      // Driver can update emergency status/assignment.
+      allow update: if isDriver();
+
+      // Hospital may update emergency information if required
+      // by the hospital dashboard.
+      allow update: if isHospital();
+
+      // Emergency records should not be deleted from the app.
+      allow delete: if false;
+
+      // =======================================================
+      // PATIENT <-> DRIVER CHAT
+      // =======================================================
+
+      match /messages/{messageId} {
+
+        allow read: if signedIn();
+
+        allow create: if signedIn()
+          && (
+            request.resource.data.senderId == request.auth.uid
+          );
+
+        allow update: if false;
+
+        allow delete: if signedIn()
+          && resource.data.senderId == request.auth.uid;
+      }
+    }
+
+    // =========================================================
+    // DRIVER <-> HOSPITAL CHATS
+    // =========================================================
+
+    match /chats/{emergencyId} {
+
+      // Hospital and Driver can see chat.
+      allow read: if isDriver() || isHospital();
+
+      // Driver or Hospital can create/update chat.
+      allow create: if isDriver() || isHospital();
+
+      allow update: if isDriver() || isHospital();
+
+      // Chat itself should not be deleted.
+      allow delete: if false;
+
+      // =======================================================
+      // CHAT MESSAGES
+      // =======================================================
+
+      match /messages/{messageId} {
+
+        // Driver and Hospital can read messages.
+        allow read: if isDriver() || isHospital();
+
+        // Sender must be the logged-in user.
+        allow create: if (isDriver() || isHospital())
+          && request.resource.data.senderId == request.auth.uid;
+
+        // Messages cannot be edited.
+        allow update: if false;
+
+        // Sender can delete their own message.
+        allow delete: if signedIn()
+          && resource.data.senderId == request.auth.uid;
+      }
+    }
+  }
+}
